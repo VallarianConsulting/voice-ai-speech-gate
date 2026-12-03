@@ -28,6 +28,8 @@ export const DEFAULTS: RunConfig = {
   quotaFailOpen: false,
 };
 
+type NumericKey = 'frameMs' | 'silentPeakFrameDbfs' | 'activeFrameDbfs' | 'minActiveMs' | 'dailyCap';
+
 export interface LoadedConfig {
   config: RunConfig;
   warnings: string[];
@@ -37,7 +39,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LoadedConfig {
   const cfg = { ...DEFAULTS };
   const warnings: string[] = [];
 
-  const num = (envName: string, key: keyof RunConfig, min: number, max: number): void => {
+  const num = (envName: string, key: NumericKey, min: number, max: number): void => {
     const raw = env[envName];
     if (raw === undefined || raw === '') return;
     const n = Number(raw);

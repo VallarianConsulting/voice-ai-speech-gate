@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyResultOutcome, isNothingRecognized, runSpeechGate } from '../src/gate.js';
-import { ProviderResult } from '../src/gate.js';
+import type { ProviderResult } from '../src/gate.js';
 import { DailyCap, InMemoryQuotaStore } from '../src/quota.js';
 import { DEFAULTS } from '../src/config.js';
 import { quietNoise, silence, toneBurst } from './fixtures.js';

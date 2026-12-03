@@ -1,0 +1,143 @@
+# voice-ai-speech-gate
+
+A small TypeScript package that answers two questions a speech API route has to answer anyway:
+
+1. **Is there real speech in this recording?** Measure the audio before paying for a
+   transcription, so a file that contains nothing is never sent to a model that can be
+   talked into praising it.
+2. **Should this attempt count against the user's daily allowance?** Count it only when a
+   provider call is actually about to happen, and give it back when the provider produced
+   no result.
+
+## The problem this solves
+
+A speech API will return HTTP 200 and a flattering score for a recording that contains
+nothing but noise floor: the "no speech" verdict is the model's own judgement. Production
+measured exactly that - a silent file came back with a score of 95 and the prompt text as
+"what you said". Nothing in the code checked the audio.
+
+The same problem shows up in billing. If a route counts an attempt against a daily cap
+before it has checked the audio, a learner spends their day on a file that was never sent
+anywhere. And if the provider times out, the attempt was counted but produced nothing - the
+user paid for a failure.
+
+## How it works
+
+```
+runSpeechGate({ userId, audio, metered }, provider, deps)
+```
+
+Fixed order, and the order is the point:
+
+1. **Measure.** Decode the WAV (or hand it to a supplied transcoder), split it into
+   20 ms frames, compute each frame's RMS, take the loudest frame.
+   - loudest frame below `-50 dBFS` → `silent` → the call is skipped and nothing is counted;
+   - at or above the silence line but under `150 ms` of active audio → `borderline`;
+   - enough active audio → `clear`.
+2. **Check the cap.** Only reached if the gate did not skip. Refused here means no
+   provider call and nothing counted.
+3. **Count, then call.** One unit is reserved immediately before the provider call.
+4. **Refund on failure.** If the provider produced no result (timeout, network failure,
+   non-2xx), the unit is given back. If the provider answered, the unit is not given back -
+   the provider billed for the audio it processed, whatever it made of it.
+
+When the provider answers "success, nothing recognised", the audio decides what that was:
+speech-level energy means the speaker said something that was not the target
+(`possible_mismatch`); measured silence means there was nothing to recognise
+(`no_speech`); audio we could not read keeps the provider's verdict.
+
+## The hard parts it handles
+
+- **Fail open.** Anything that cannot be decoded is `unknown` and the request proceeds.
+  Only audio positively measured as silent is blocked. A decoder failure is our problem,
+  not evidence about the speaker.
+- **Thresholds are measurements, not guesses.** Digital silence peaks near -91 dBFS;
+  synthesised speech peaks near -11 dBFS with frame RMS around -20 dBFS. The two lines sit
+  far below any plausible speech and far above the noise floor.
+- **The silent guard can fail.** A test feeds it -48 dBFS and requires it *not* to say
+  silent. A guard that cannot fail is a constant.
+- **A refund cannot create allowance out of nothing**, and a refund failure never replaces
+  the error the caller is about to report.
+- **Day rollover** is behind an injected clock, so the boundary is testable rather than
+  assumed.
+- **The cap fails closed by default** - a counter you cannot read is a counter you cannot
+  enforce - with an explicit `SPEECH_GATE_QUOTA_FAIL_OPEN` switch for the opposite choice.
+  Both paths are tested.
+- **Streaming WAV headers** that claim a data size of `0` or `0xFFFFFFFF` are decoded from
+  the actual buffer; odd-sized RIFF chunks are skipped with their pad byte; 8-bit audio is
+  read as unsigned.
+- **Config is validated, not trusted.** An out-of-range env value keeps the default and
+  warns instead of throwing at import time; an impossible pair of thresholds
+  (`active` below `silent`) is refused.
+
+## Layout
+
+```
+src/config.ts   env config + measured defaults
+src/wav.ts      RIFF/WAVE decoder (PCM 8/16/24/32-bit, 32-bit float) to mono floats
+src/energy.ts   frame-RMS classification
+src/quota.ts    storage interface + in-memory implementation, daily cap with refund
+src/gate.ts     the decision: gate, cap, count, call, refund, cite-the-audio outcome
+src/index.ts    public exports
+tests/          fixtures built in code (no recordings shipped), one file per module
+```
+
+Storage is behind an interface; the in-memory implementation is for tests and
+single-process runs. Bring your own Redis or Postgres by implementing four methods.
+No cloud dependency. No audio files in the repo - every fixture is generated in code.
+
+## Running it
+
+```bash
+npm install
+npm test          # vitest, --maxWorkers=2
+npm run typecheck
+```
+
+Example:
+
+```ts
+import { loadConfig, DailyCap, InMemoryQuotaStore, runSpeechGate } from './src/index.js';
+
+const { config } = loadConfig();
+const cap = new DailyCap(new InMemoryQuotaStore(), {
+  limit: config.dailyCap,
+  clock: { dayKey: () => new Date().toISOString().slice(0, 10) },
+});
+
+const decision = await runSpeechGate(
+  { userId: 'subject-1', audio: uploadedBytes },
+  { recognize: async ({ audio }) => callYourProvider(audio) },
+  { config, cap },
+);
+
+if (decision.outcome === 'skipped_by_gate') {
+  // no speech energy: no provider was called, no allowance was spent
+}
+```
+
+Options live in `.env.example`; every value has a default and is validated.
+
+## Test results
+
+Run on a clean install, 2026-12-03:
+
+```
+ Test Files  5 passed (5)
+      Tests  43 passed (43)
+   Start at  12:37:37
+   Duration  422ms (tests 49%, transform 27%, import 18%, worker 6%)
+```
+
+The tests cover: decoding every supported bit depth plus the malformed cases, each verdict
+including the one where the guard must not fire, the counting order, the refund, the
+day rollover, the cap refusing before any call, the fail-open and fail-closed paths,
+the nothing-recognised mapping, and env validation.
+
+## Scope
+
+This package decides *whether to call* and *what to count*. It does not decide who is on a
+metered plan - that is the caller's subscription model, and it is supplied as `metered`.
+It is not a transcription engine, and it is not a rate limiter.
+
+MIT licensed.

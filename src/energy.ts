@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
-import { DecodedPcm, decodeWav } from './wav.js';
-import { GateConfig } from './config.js';
+import { decodeWav } from './wav.js';
+import type { DecodedPcm } from './wav.js';
+import type { GateConfig } from './config.js';
 
 /**
  * "Is there any speech energy in this recording at all?" - answered from the
