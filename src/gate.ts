@@ -4,6 +4,7 @@ import type { DecodedPcm } from './wav.js';
 import { measureSpeechEnergy, UNKNOWN_REPORT } from './energy.js';
 import type { SpeechEnergyReport, SpeechEnergyVerdict } from './energy.js';
 import { DailyCap, QuotaExceededError } from './quota.js';
+import type { ReserveOutcome } from './quota.js';
 import type { RunConfig } from './config.js';
 
 /**
@@ -143,10 +144,11 @@ export async function runSpeechGate(
   if (report.verdict === 'silent') return { ...base, outcome: 'skipped_by_gate' };
 
   // 2. The cap: refused here means no provider call and nothing counted.
+  let reservation: ReserveOutcome | null = null;
   if (metered) {
     try {
-      await deps.cap.reserve(input.userId);
-      base.counted = true;
+      reservation = await deps.cap.reserve(input.userId);
+      base.counted = reservation.counted;
     } catch (error) {
       if (error instanceof QuotaExceededError) return { ...base, outcome: 'capped' };
       throw error; // fail-open already returned inside reserve; anything else belongs to the caller
@@ -165,7 +167,7 @@ export async function runSpeechGate(
   } catch {
     base.called = true;
     if (base.counted) {
-      await deps.cap.refund(input.userId);
+      if (reservation) await deps.cap.refund(input.userId, reservation.dayKey);
       base.refunded = true;
     }
     return { ...base, outcome: 'provider_failed' };

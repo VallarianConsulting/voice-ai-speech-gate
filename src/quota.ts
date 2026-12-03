@@ -7,10 +7,18 @@
  * failure, non-2xx - the unit is given back: a failed attempt must not spend the
  * user's day.
  *
+ * Two things the first version got wrong, and both are now tested:
+ *  - the refund must go back to the day that was charged, not to the day it
+ *    happens to be when the provider fails, so reserve() reports the dayKey it
+ *    used and refund() takes it;
+ *  - a refund must never be described for a unit that was never taken, so
+ *    reserve() reports whether it counted - the fail-open path grants a call
+ *    without spending anything.
+ *
  * The cap fails CLOSED by default: a counter that cannot be read is a counter
  * that cannot be enforced, and refusing one call is cheaper than an outage that
- * spends the account. Set SPEECH_GATE_QUOTA_FAIL_OPEN=true to do the opposite
- * when availability matters more than the cap; both paths are tested.
+ * spends the account. Set SPEECH_GATE_QUOTA_FAIL_OPEN=true for the opposite;
+ * both paths are tested.
  */
 
 export interface DayKeyed {
@@ -26,6 +34,13 @@ export interface DailyQuotaStore {
   refund(userId: string, dayKey: string): Promise<void>;
   /** Units currently held for (day, user). */
   usage(userId: string, dayKey: string): Promise<number>;
+}
+
+export interface ReserveOutcome {
+  /** Whether a unit was actually taken. False on the fail-open path. */
+  counted: boolean;
+  /** The day the unit was taken from. Refund this one, not "today". */
+  dayKey: string;
 }
 
 export class QuotaExceededError extends Error {
@@ -98,25 +113,29 @@ export class DailyCap {
     },
   ) {}
 
-  async reserve(userId: string): Promise<void> {
+  async reserve(userId: string): Promise<ReserveOutcome> {
     const dayKey = this.opts.clock.dayKey();
     try {
-      if (await this.store.reserve(userId, dayKey, this.opts.limit)) return;
+      if (await this.store.reserve(userId, dayKey, this.opts.limit)) {
+        return { counted: true, dayKey };
+      }
       throw new QuotaExceededError('Daily allowance reached.', { userId, dayKey, limit: this.opts.limit });
     } catch (error) {
       if (error instanceof QuotaExceededError) throw error;
       if (this.opts.failOpen) {
-        this.log('daily cap: counter unavailable, failing open', { userId, dayKey, error: messageOf(error) });
-        return;
+        this.log('daily cap: counter unavailable, failing open without counting', { userId, dayKey, error: messageOf(error) });
+        return { counted: false, dayKey };
       }
       this.log('daily cap: counter unavailable, refusing the call', { userId, dayKey, error: messageOf(error) });
       throw error;
     }
   }
 
-  /** Undo one unit. Never throws: a refund problem must not replace the error the caller is reporting. */
-  async refund(userId: string): Promise<void> {
-    const dayKey = this.opts.clock.dayKey();
+  /**
+   * Undo one unit on the day it was taken from. Never throws: a refund problem
+   * must not replace the error the caller is reporting.
+   */
+  async refund(userId: string, dayKey: string): Promise<void> {
     try {
       await this.store.refund(userId, dayKey);
     } catch (error) {
@@ -124,8 +143,8 @@ export class DailyCap {
     }
   }
 
-  async usage(userId: string): Promise<number> {
-    return this.store.usage(userId, this.opts.clock.dayKey());
+  async usage(userId: string, dayKey?: string): Promise<number> {
+    return this.store.usage(userId, dayKey ?? this.opts.clock.dayKey());
   }
 
   private log(message: string, detail?: Record<string, unknown>): void {

@@ -150,3 +150,31 @@ describe('the nothing-recognised test', () => {
     expect(emptyResultOutcome('borderline')).toBe('possible_mismatch');
   });
 });
+
+describe('a provider failure never refunds a unit that was never taken', () => {
+  it('fail-open pass: counted stays false, so nothing is handed back', async () => {
+    const store = {
+      reserve: async () => { throw new Error('connection refused'); },
+      refund: async (u: string, dayKey: string) => { if (dayKey !== '2026-12-03') throw new Error('wrong day'); },
+      usage: async () => 0,
+    };
+    const cap = new DailyCap(store, { limit: 1, clock, failOpen: true, log: () => {} });
+    const p = makeProvider(blewUp);
+    const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
+    expect(d.outcome).toBe('provider_failed');
+    expect(d.counted).toBe(false);   // the pass granted the call without spending anything
+    expect(d.refunded).toBe(false);  // so there is nothing to refund
+  });
+
+  it('a call that crosses midnight is refunded to the day it was charged on', async () => {
+    let day = '2026-12-03';
+    const store = new InMemoryQuotaStore();
+    const cap = new DailyCap(store, { limit: 1, clock: { dayKey: () => day }, log: () => {} });
+    const p = makeProvider(blewUp);
+    const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
+    expect(d.outcome).toBe('provider_failed');
+    day = '2026-12-04';
+    expect(await store.usage('user-a', '2026-12-03')).toBe(0); // the spent day was given back
+    expect(await store.usage('user-a', '2026-12-04')).toBe(0); // the new day was not touched
+  });
+});

@@ -58,6 +58,13 @@ speech-level energy means the speaker said something that was not the target
   silent. A guard that cannot fail is a constant.
 - **A refund cannot create allowance out of nothing**, and a refund failure never replaces
   the error the caller is about to report.
+- **The refund goes back to the day the unit was charged on**, not to the day the failure
+  happens on: `reserve()` reports the dayKey it used and `refund()` takes it. A call that
+  runs past midnight refunds the day it spent, not the new one.
+- **A refund is never claimed for a unit that was never taken.** The fail-open path grants
+  a call without counting, so `reserve()` reports `counted: false` and nothing is handed
+  back. Both of these were wrong in the first version and are now proven by tests that
+  were red before the fix.
 - **Day rollover** is behind an injected clock, so the boundary is testable rather than
   assumed.
 - **The cap fails closed by default** - a counter you cannot read is a counter you cannot
@@ -120,13 +127,13 @@ Options live in `.env.example`; every value has a default and is validated.
 
 ## Test results
 
-Run on a clean install, 2026-12-03:
+Run on a clean clone, 2026-12-03 (fresh `npm ci` from the lockfile):
 
 ```
  Test Files  5 passed (5)
-      Tests  43 passed (43)
-   Start at  12:37:37
-   Duration  422ms (tests 49%, transform 27%, import 18%, worker 6%)
+      Tests  48 passed (48)
+   Start at  12:45:42
+   Duration  385ms (tests 51%, transform 24%, import 18%, worker 6%)
 ```
 
 The tests cover: decoding every supported bit depth plus the malformed cases, each verdict
