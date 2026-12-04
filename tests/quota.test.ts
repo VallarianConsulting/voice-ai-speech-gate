@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { DailyCap, InMemoryQuotaStore, QuotaExceededError } from '../src/quota.js';
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { DailyCap, InMemoryQuotaStore, QuotaExceededError } from '../src/quota.ts';
 
 const clock = (dayKey: string) => ({ dayKey: () => dayKey });
 const quiet = { log: () => {} };
@@ -9,15 +10,15 @@ describe('the daily cap', () => {
     const cap = new DailyCap(new InMemoryQuotaStore(), { limit: 2, clock: clock('2026-12-03'), ...quiet });
     await cap.reserve('user-a');
     await cap.reserve('user-a');
-    await expect(cap.reserve('user-a')).rejects.toBeInstanceOf(QuotaExceededError);
-    expect(await cap.usage('user-a')).toBe(2);
+    await assert.rejects(cap.reserve('user-a'), QuotaExceededError);
+    assert.strictEqual(await cap.usage('user-a'), 2);
   });
 
   it('counts users separately', async () => {
     const cap = new DailyCap(new InMemoryQuotaStore(), { limit: 1, clock: clock('2026-12-03'), ...quiet });
     await cap.reserve('user-a');
-    await expect(cap.reserve('user-b')).resolves.toMatchObject({ counted: true });
-    expect(await cap.usage('user-b')).toBe(1);
+    assert.partialDeepStrictEqual(await cap.reserve('user-b'), { counted: true });
+    assert.strictEqual(await cap.usage('user-b'), 1);
   });
 
   it('gives a unit back when a call produced no result', async () => {
@@ -25,17 +26,17 @@ describe('the daily cap', () => {
     await cap.reserve('user-a');
     await cap.reserve('user-a');
     await cap.refund('user-a', '2026-12-03');
-    await expect(cap.reserve('user-a')).resolves.toMatchObject({ counted: true });
-    expect(await cap.usage('user-a')).toBe(2);
+    assert.partialDeepStrictEqual(await cap.reserve('user-a'), { counted: true });
+    assert.strictEqual(await cap.usage('user-a'), 2);
   });
 
   it('a refund cannot create allowance out of nothing', async () => {
     const store = new InMemoryQuotaStore();
     const cap = new DailyCap(store, { limit: 1, clock: clock('2026-12-03'), ...quiet });
     await cap.refund('user-a', '2026-12-03');
-    expect(await cap.usage('user-a')).toBe(0);
+    assert.strictEqual(await cap.usage('user-a'), 0);
     await cap.reserve('user-a');
-    await expect(cap.reserve('user-a')).rejects.toBeInstanceOf(QuotaExceededError);
+    await assert.rejects(cap.reserve('user-a'), QuotaExceededError);
   });
 
   it('a new day starts fresh; the old day is left alone', async () => {
@@ -43,11 +44,11 @@ describe('the daily cap', () => {
     const store = new InMemoryQuotaStore();
     const cap = new DailyCap(store, { limit: 1, clock: { dayKey: () => day }, ...quiet });
     await cap.reserve('user-a');
-    await expect(cap.reserve('user-a')).rejects.toBeInstanceOf(QuotaExceededError);
+    await assert.rejects(cap.reserve('user-a'), QuotaExceededError);
     day = '2026-12-04'; // rolled over at UTC midnight
-    await expect(cap.reserve('user-a')).resolves.toMatchObject({ counted: true });
-    expect(await cap.usage('user-a')).toBe(1);
-    expect(await store.usage('user-a', '2026-12-03')).toBe(1);
+    assert.partialDeepStrictEqual(await cap.reserve('user-a'), { counted: true });
+    assert.strictEqual(await cap.usage('user-a'), 1);
+    assert.strictEqual(await store.usage('user-a', '2026-12-03'), 1);
   });
 
   it('fails CLOSED when the counter cannot be read', async () => {
@@ -57,7 +58,7 @@ describe('the daily cap', () => {
       usage: async () => 0,
     };
     const cap = new DailyCap(broken, { limit: 1, clock: clock('2026-12-03'), ...quiet });
-    await expect(cap.reserve('user-a')).rejects.toThrow('connection refused');
+    await assert.rejects(cap.reserve('user-a'), (e) => String(e && e.message).includes('connection refused'));
   });
 
   it('fails OPEN when configured, and says so', async () => {
@@ -73,8 +74,8 @@ describe('the daily cap', () => {
       failOpen: true,
       log: (m) => seen.push(m),
     });
-    await expect(cap.reserve('user-a')).resolves.toMatchObject({ counted: false });
-    expect(seen.some((m) => m.includes('failing open'))).toBe(true);
+    assert.partialDeepStrictEqual(await cap.reserve('user-a'), { counted: false });
+    assert.strictEqual(seen.some((m) => m.includes('failing open')), true);
   });
 
   it('a refund failure never replaces the error the caller is reporting', async () => {
@@ -86,8 +87,8 @@ describe('the daily cap', () => {
     const seen: string[] = [];
     const cap = new DailyCap(broken, { limit: 1, clock: clock('2026-12-03'), log: (m) => seen.push(m) });
     await cap.reserve('user-a');
-    await expect(cap.refund('user-a', '2026-12-03')).resolves.toBeUndefined();
-    expect(seen.some((m) => m.includes('refund failed'))).toBe(true);
+    assert.strictEqual(await cap.refund('user-a', '2026-12-03'), undefined);
+    assert.strictEqual(seen.some((m) => m.includes('refund failed')), true);
   });
 
   it('pruneToDay keeps the day in use and drops the rest', async () => {
@@ -95,9 +96,9 @@ describe('the daily cap', () => {
     await store.reserve('user-a', '2026-12-01', 10);
     await store.reserve('user-a', '2026-12-02', 10);
     await store.reserve('user-a', '2026-12-03', 10);
-    expect(store.pruneToDay('2026-12-03')).toBe(2);
-    expect(await store.usage('user-a', '2026-12-03')).toBe(1);
-    expect(await store.usage('user-a', '2026-12-02')).toBe(0);
+    assert.strictEqual(store.pruneToDay('2026-12-03'), 2);
+    assert.strictEqual(await store.usage('user-a', '2026-12-03'), 1);
+    assert.strictEqual(await store.usage('user-a', '2026-12-02'), 0);
   });
 });
 
@@ -110,14 +111,14 @@ describe('the day a unit was charged on', () => {
     const cap = new DailyCap(store, { limit: 2, clock: { dayKey: () => day }, log: () => {} });
 
     const charged = await cap.reserve('user-a');
-    expect(charged.counted).toBe(true);
-    expect(charged.dayKey).toBe('2026-12-03');
+    assert.strictEqual(charged.counted, true);
+    assert.strictEqual(charged.dayKey, '2026-12-03');
 
     day = '2026-12-04'; // the call ran past midnight
     await cap.refund('user-a', charged.dayKey);
 
-    expect(await store.usage('user-a', '2026-12-03')).toBe(0);   // the day that was spent
-    expect(await store.usage('user-a', '2026-12-04')).toBe(0);   // must not be credited by a refund it never earned
+    assert.strictEqual(await store.usage('user-a', '2026-12-03'), 0);   // the day that was spent
+    assert.strictEqual(await store.usage('user-a', '2026-12-04'), 0);   // must not be credited by a refund it never earned
   });
 
   // Red before the fix: the fail-open path returned without counting, but the
@@ -130,14 +131,14 @@ describe('the day a unit was charged on', () => {
     };
     const cap = new DailyCap(broken, { limit: 1, clock: { dayKey: () => '2026-12-03' }, failOpen: true, log: () => {} });
     const outcome = await cap.reserve('user-a');
-    expect(outcome.counted).toBe(false);
-    expect(outcome.dayKey).toBe('2026-12-03');
+    assert.strictEqual(outcome.counted, false);
+    assert.strictEqual(outcome.dayKey, '2026-12-03');
   });
 
   it('a refund on a day that was never charged does nothing', async () => {
     const store = new InMemoryQuotaStore();
     const cap = new DailyCap(store, { limit: 1, clock: { dayKey: () => '2026-12-03' }, log: () => {} });
     await cap.refund('user-a', '2026-12-02');
-    expect(await store.usage('user-a', '2026-12-02')).toBe(0);
+    assert.strictEqual(await store.usage('user-a', '2026-12-02'), 0);
   });
 });

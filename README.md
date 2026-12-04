@@ -96,15 +96,20 @@ No cloud dependency. No audio files in the repo - every fixture is generated in 
 ## Running it
 
 ```bash
-npm install
-npm test          # vitest, --maxWorkers=2
-npm run typecheck
+node --test            # the suite runs on node's built-in runner. No install, nothing to build.
 ```
+
+The type check is a separate check that does need an install — `npm ci` then `npm run typecheck` — and that is
+said here rather than implied. The source and the tests import each other by `.ts` paths, because node strips
+types but does not rewrite a `.js` specifier; `tsconfig.json` carries `allowImportingTsExtensions` so the same
+tree still type-checks when you do install. This is the choice that makes "tests green from a clean clone
+without install" true for a TypeScript repo; the alternative was a dev dependency in the clean clone, which is
+not the same thing.
 
 Example:
 
 ```ts
-import { loadConfig, DailyCap, InMemoryQuotaStore, runSpeechGate } from './src/index.js';
+import { loadConfig, DailyCap, InMemoryQuotaStore, runSpeechGate } from './src/index.ts';
 
 const { config } = loadConfig();
 const cap = new DailyCap(new InMemoryQuotaStore(), {
@@ -127,14 +132,19 @@ Options live in `.env.example`; every value has a default and is validated.
 
 ## Test results
 
-Run on a clean clone, 2026-12-03 (fresh `npm ci` from the lockfile):
+Run from a clean clone with no install, 2026-12-04:
 
 ```
- Test Files  5 passed (5)
-      Tests  48 passed (48)
-   Start at  12:45:42
-   Duration  385ms (tests 51%, transform 24%, import 18%, worker 6%)
+$ node --test
+ℹ tests 48
+ℹ suites 9
+ℹ pass 48
+ℹ fail 0
 ```
+
+The earlier run on 2026-12-03 was 48 passed too, but it needed `npm ci` first — that is the difference this
+commit closes. Nothing was deleted to make the count green: the same 130 assertions, mapped to node's own
+assertion functions, each mapping keeping the decision the test makes.
 
 The tests cover: decoding every supported bit depth plus the malformed cases, each verdict
 including the one where the guard must not fire, the counting order, the refund, the

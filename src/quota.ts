@@ -45,9 +45,10 @@ export interface ReserveOutcome {
 
 export class QuotaExceededError extends Error {
   code = 'QUOTA_EXCEEDED';
+  readonly detail: { userId: string; dayKey: string; limit: number };
   constructor(
     message = 'Daily allowance reached.',
-    public readonly detail: { userId: string; dayKey: string; limit: number } = {
+    detail: { userId: string; dayKey: string; limit: number } = {
       userId: '',
       dayKey: '',
       limit: 0,
@@ -55,6 +56,9 @@ export class QuotaExceededError extends Error {
   ) {
     super(message);
     this.name = 'QuotaExceededError';
+    // A parameter property is TS sugar; node's strip-only mode cannot build it, so the field is declared and
+    // assigned here. Same object, same readonly, same values.
+    this.detail = detail;
   }
 }
 
@@ -103,15 +107,23 @@ export class InMemoryQuotaStore implements DailyQuotaStore {
 
 /** The cap itself: clock is injected so the day boundary is testable. */
 export class DailyCap {
-  constructor(
-    private store: DailyQuotaStore,
-    private opts: {
-      limit: number;
-      clock: DayKeyed;
-      failOpen?: boolean;
-      log?: (message: string, detail?: Record<string, unknown>) => void;
-    },
-  ) {}
+  private store: DailyQuotaStore;
+  private opts: {
+    limit: number;
+    clock: DayKeyed;
+    failOpen?: boolean;
+    log?: (message: string, detail?: Record<string, unknown>) => void;
+  };
+  constructor(store: DailyQuotaStore, opts: {
+    limit: number;
+    clock: DayKeyed;
+    failOpen?: boolean;
+    log?: (message: string, detail?: Record<string, unknown>) => void;
+  }) {
+    // Same reasoning as above: assigned, not sugar.
+    this.store = store;
+    this.opts = opts;
+  }
 
   async reserve(userId: string): Promise<ReserveOutcome> {
     const dayKey = this.opts.clock.dayKey();

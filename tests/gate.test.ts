@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { emptyResultOutcome, isNothingRecognized, runSpeechGate } from '../src/gate.js';
-import type { ProviderResult } from '../src/gate.js';
-import { DailyCap, InMemoryQuotaStore } from '../src/quota.js';
-import { DEFAULTS } from '../src/config.js';
-import { quietNoise, silence, toneBurst } from './fixtures.js';
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { emptyResultOutcome, isNothingRecognized, runSpeechGate } from '../src/gate.ts';
+import type { ProviderResult } from '../src/gate.ts';
+import { DailyCap, InMemoryQuotaStore } from '../src/quota.ts';
+import { DEFAULTS } from '../src/config.ts';
+import { quietNoise, silence, toneBurst } from './fixtures.ts';
 
 const clock = { dayKey: () => '2026-12-03' };
 const makeCap = (limit: number) => new DailyCap(new InMemoryQuotaStore(), { limit, clock, log: () => {} });
@@ -30,31 +31,31 @@ describe('runSpeechGate', () => {
       config: DEFAULTS,
       cap: makeCap(2),
     });
-    expect(d.outcome).toBe('skipped_by_gate');
-    expect(p.calls.length).toBe(0);
-    expect(d.counted).toBe(false);
+    assert.strictEqual(d.outcome, 'skipped_by_gate');
+    assert.strictEqual(p.calls.length, 0);
+    assert.strictEqual(d.counted, false);
   });
 
   it('speech-level audio is counted and scored', async () => {
     const p = makeProvider(saidText);
     const cap = makeCap(2);
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('scored');
-    expect(d.recognizedText).toBe('hello there');
-    expect(d.counted).toBe(true);
-    expect(await cap.usage('user-a')).toBe(1);
+    assert.strictEqual(d.outcome, 'scored');
+    assert.strictEqual(d.recognizedText, 'hello there');
+    assert.strictEqual(d.counted, true);
+    assert.strictEqual(await cap.usage('user-a'), 1);
   });
 
   it('a provider that produces no result gets the unit back', async () => {
     const p = makeProvider(blewUp);
     const cap = makeCap(1);
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('provider_failed');
-    expect(d.refunded).toBe(true);
-    expect(await cap.usage('user-a')).toBe(0);
+    assert.strictEqual(d.outcome, 'provider_failed');
+    assert.strictEqual(d.refunded, true);
+    assert.strictEqual(await cap.usage('user-a'), 0);
     // The allowance is still there, so the next attempt is allowed.
     const d2 = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d2.counted).toBe(true);
+    assert.strictEqual(d2.counted, true);
   });
 
   it('a result the provider did bill for is NOT refunded, and the audio decides what it was', async () => {
@@ -62,25 +63,25 @@ describe('runSpeechGate', () => {
     const cap = makeCap(2);
     // Speech-level energy, nothing recognised: someone said something that was not the target.
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('possible_mismatch');
-    expect(d.refunded).toBe(false);
-    expect(await cap.usage('user-a')).toBe(1);
+    assert.strictEqual(d.outcome, 'possible_mismatch');
+    assert.strictEqual(d.refunded, false);
+    assert.strictEqual(await cap.usage('user-a'), 1);
     // Quiet noise, nothing recognised: it really was silence.
     const d2 = await runSpeechGate({ userId: 'user-b', audio: quietNoise(1000, -48) }, p, { config: DEFAULTS, cap });
-    expect(d2.verdict).toBe('borderline');
-    expect(d2.outcome).toBe('possible_mismatch');
+    assert.strictEqual(d2.verdict, 'borderline');
+    assert.strictEqual(d2.outcome, 'possible_mismatch');
     const d3 = await runSpeechGate({ userId: 'user-c', audio: quietNoise(1000, -62) }, p, { config: DEFAULTS, cap });
-    expect(d3.outcome).toBe('skipped_by_gate'); // never reached the provider at all
+    assert.strictEqual(d3.outcome, 'skipped_by_gate'); // never reached the provider at all
   });
 
   it('undecodable audio still reaches the provider (fail open), and keeps the provider verdict', async () => {
     const p = makeProvider(saidNothing);
     const cap = makeCap(2);
     const d = await runSpeechGate({ userId: 'user-a', audio: Buffer.from('webm bytes, not a WAV') }, p, { config: DEFAULTS, cap });
-    expect(d.verdict).toBe('unknown');
-    expect(d.called).toBe(true);
-    expect(d.outcome).toBe('no_speech');
-    expect(await cap.usage('user-a')).toBe(1);
+    assert.strictEqual(d.verdict, 'unknown');
+    assert.strictEqual(d.called, true);
+    assert.strictEqual(d.outcome, 'no_speech');
+    assert.strictEqual(await cap.usage('user-a'), 1);
   });
 
   it('the cap refuses before any call is made', async () => {
@@ -88,9 +89,9 @@ describe('runSpeechGate', () => {
     const cap = makeCap(1);
     await cap.reserve('user-a');
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('capped');
-    expect(p.calls.length).toBe(0);
-    expect(d.counted).toBe(false);
+    assert.strictEqual(d.outcome, 'capped');
+    assert.strictEqual(p.calls.length, 0);
+    assert.strictEqual(d.counted, false);
   });
 
   it('skipped audio does not spend the allowance, even when the day is nearly full', async () => {
@@ -98,18 +99,18 @@ describe('runSpeechGate', () => {
     const cap = makeCap(1);
     await runSpeechGate({ userId: 'user-a', audio: silence() }, p, { config: DEFAULTS, cap });
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('scored');
-    expect(await cap.usage('user-a')).toBe(1);
+    assert.strictEqual(d.outcome, 'scored');
+    assert.strictEqual(await cap.usage('user-a'), 1);
   });
 
   it('an unmetered plan is never counted and never refused', async () => {
     const p = makeProvider(blewUp);
     const cap = makeCap(1);
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19), metered: false }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('provider_failed');
-    expect(d.counted).toBe(false);
-    expect(d.refunded).toBe(false); // nothing was taken, so there is nothing to give back
-    expect(await cap.usage('user-a')).toBe(0);
+    assert.strictEqual(d.outcome, 'provider_failed');
+    assert.strictEqual(d.counted, false);
+    assert.strictEqual(d.refunded, false); // nothing was taken, so there is nothing to give back
+    assert.strictEqual(await cap.usage('user-a'), 0);
   });
 
   it('a non-WAV upload is measured through the transcoder, and a failing transcoder never becomes silent', async () => {
@@ -120,34 +121,34 @@ describe('runSpeechGate', () => {
       cap,
       transcode: async () => toneBurst(800, -19),
     });
-    expect(d.verdict).toBe('clear');
-    expect(d.outcome).toBe('scored');
+    assert.strictEqual(d.verdict, 'clear');
+    assert.strictEqual(d.outcome, 'scored');
 
     const d2 = await runSpeechGate({ userId: 'user-b', audio: Buffer.from('webm bytes') }, p, {
       config: DEFAULTS,
       cap,
       transcode: async () => { throw new Error('no transcoder here'); },
     });
-    expect(d2.verdict).toBe('unknown');
-    expect(d2.outcome).toBe('scored'); // still called: fail open
+    assert.strictEqual(d2.verdict, 'unknown');
+    assert.strictEqual(d2.outcome, 'scored'); // still called: fail open
   });
 });
 
 describe('the nothing-recognised test', () => {
   it('flags empty and punctuation-only text, not low scores', () => {
-    expect(isNothingRecognized('', 0)).toBe(true);
-    expect(isNothingRecognized('  ', 0)).toBe(true);
-    expect(isNothingRecognized('.', 0)).toBe(true);
-    expect(isNothingRecognized(' !? ', 0)).toBe(true);
-    expect(isNothingRecognized('hola', 0)).toBe(false); // text with no word count is still text
-    expect(isNothingRecognized('.', 1)).toBe(false);
+    assert.strictEqual(isNothingRecognized('', 0), true);
+    assert.strictEqual(isNothingRecognized('  ', 0), true);
+    assert.strictEqual(isNothingRecognized('.', 0), true);
+    assert.strictEqual(isNothingRecognized(' !? ', 0), true);
+    assert.strictEqual(isNothingRecognized('hola', 0), false); // text with no word count is still text
+    assert.strictEqual(isNothingRecognized('.', 1), false);
   });
 
   it('maps verdicts to outcomes', () => {
-    expect(emptyResultOutcome('silent')).toBe('no_speech');
-    expect(emptyResultOutcome('unknown')).toBe('no_speech');
-    expect(emptyResultOutcome('clear')).toBe('possible_mismatch');
-    expect(emptyResultOutcome('borderline')).toBe('possible_mismatch');
+    assert.strictEqual(emptyResultOutcome('silent'), 'no_speech');
+    assert.strictEqual(emptyResultOutcome('unknown'), 'no_speech');
+    assert.strictEqual(emptyResultOutcome('clear'), 'possible_mismatch');
+    assert.strictEqual(emptyResultOutcome('borderline'), 'possible_mismatch');
   });
 });
 
@@ -161,9 +162,9 @@ describe('a provider failure never refunds a unit that was never taken', () => {
     const cap = new DailyCap(store, { limit: 1, clock, failOpen: true, log: () => {} });
     const p = makeProvider(blewUp);
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('provider_failed');
-    expect(d.counted).toBe(false);   // the pass granted the call without spending anything
-    expect(d.refunded).toBe(false);  // so there is nothing to refund
+    assert.strictEqual(d.outcome, 'provider_failed');
+    assert.strictEqual(d.counted, false);   // the pass granted the call without spending anything
+    assert.strictEqual(d.refunded, false);  // so there is nothing to refund
   });
 
   it('a call that crosses midnight is refunded to the day it was charged on', async () => {
@@ -172,9 +173,9 @@ describe('a provider failure never refunds a unit that was never taken', () => {
     const cap = new DailyCap(store, { limit: 1, clock: { dayKey: () => day }, log: () => {} });
     const p = makeProvider(blewUp);
     const d = await runSpeechGate({ userId: 'user-a', audio: toneBurst(800, -19) }, p, { config: DEFAULTS, cap });
-    expect(d.outcome).toBe('provider_failed');
+    assert.strictEqual(d.outcome, 'provider_failed');
     day = '2026-12-04';
-    expect(await store.usage('user-a', '2026-12-03')).toBe(0); // the spent day was given back
-    expect(await store.usage('user-a', '2026-12-04')).toBe(0); // the new day was not touched
+    assert.strictEqual(await store.usage('user-a', '2026-12-03'), 0); // the spent day was given back
+    assert.strictEqual(await store.usage('user-a', '2026-12-04'), 0); // the new day was not touched
   });
 });

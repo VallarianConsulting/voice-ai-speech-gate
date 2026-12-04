@@ -4,10 +4,12 @@
   "description": "Check a recording for real speech before paying a speech API, and give a metered attempt back when the provider produces no result.",
   "type": "module",
   "license": "MIT",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "main": "src/index.ts",
   "scripts": {
-    "test": "vitest run --maxWorkers=2",
+    "test": "node --test tests/",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

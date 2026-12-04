@@ -1,11 +1,11 @@
 import { Buffer } from 'node:buffer';
-import { decodeWav } from './wav.js';
-import type { DecodedPcm } from './wav.js';
-import { measureSpeechEnergy, UNKNOWN_REPORT } from './energy.js';
-import type { SpeechEnergyReport, SpeechEnergyVerdict } from './energy.js';
-import { DailyCap, QuotaExceededError } from './quota.js';
-import type { ReserveOutcome } from './quota.js';
-import type { RunConfig } from './config.js';
+import { decodeWav } from './wav.ts';
+import type { DecodedPcm } from './wav.ts';
+import { measureSpeechEnergy, UNKNOWN_REPORT } from './energy.ts';
+import type { SpeechEnergyReport, SpeechEnergyVerdict } from './energy.ts';
+import { DailyCap, QuotaExceededError } from './quota.ts';
+import type { ReserveOutcome } from './quota.ts';
+import type { RunConfig } from './config.ts';
 
 /**
  * The decision a speech route needs before it spends money:

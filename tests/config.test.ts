@@ -1,42 +1,43 @@
-import { describe, expect, it } from 'vitest';
-import { DEFAULTS, loadConfig } from '../src/config.js';
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { DEFAULTS, loadConfig } from '../src/config.ts';
 
 describe('loadConfig', () => {
   it('uses the measured defaults when nothing is set', () => {
     const r = loadConfig({});
-    expect(r.config).toEqual(DEFAULTS);
-    expect(r.warnings).toEqual([]);
+    assert.deepStrictEqual(r.config, DEFAULTS);
+    assert.deepStrictEqual(r.warnings, []);
   });
 
   it('honours valid values', () => {
     const r = loadConfig({ FREE_TIER_DAILY_CAP: '5', SPEECH_GATE_MIN_ACTIVE_MS: '300' });
-    expect(r.config.dailyCap).toBe(5);
-    expect(r.config.minActiveMs).toBe(300);
-    expect(r.warnings).toEqual([]);
+    assert.strictEqual(r.config.dailyCap, 5);
+    assert.strictEqual(r.config.minActiveMs, 300);
+    assert.deepStrictEqual(r.warnings, []);
   });
 
   it('keeps the default and warns on an out-of-range value instead of throwing at import time', () => {
     const r = loadConfig({ FREE_TIER_DAILY_CAP: '0', SPEECH_GATE_FRAME_MS: 'abc' });
-    expect(r.config.dailyCap).toBe(DEFAULTS.dailyCap);
-    expect(r.config.frameMs).toBe(DEFAULTS.frameMs);
-    expect(r.warnings.length).toBe(2);
+    assert.strictEqual(r.config.dailyCap, DEFAULTS.dailyCap);
+    assert.strictEqual(r.config.frameMs, DEFAULTS.frameMs);
+    assert.strictEqual(r.warnings.length, 2);
   });
 
   it('ignores an empty value', () => {
     const r = loadConfig({ SPEECH_GATE_ACTIVE_FRAME_DBFS: '' });
-    expect(r.config.activeFrameDbfs).toBe(DEFAULTS.activeFrameDbfs);
-    expect(r.warnings).toEqual([]);
+    assert.strictEqual(r.config.activeFrameDbfs, DEFAULTS.activeFrameDbfs);
+    assert.deepStrictEqual(r.warnings, []);
   });
 
   it('refuses an impossible pair of thresholds: active must sit above silent', () => {
     const r = loadConfig({ SPEECH_GATE_SILENT_PEAK_DBFS: '-30', SPEECH_GATE_ACTIVE_FRAME_DBFS: '-40' });
-    expect(r.config.silentPeakFrameDbfs).toBe(DEFAULTS.silentPeakFrameDbfs);
-    expect(r.warnings.some((w) => w.includes('must be >='))).toBe(true);
+    assert.strictEqual(r.config.silentPeakFrameDbfs, DEFAULTS.silentPeakFrameDbfs);
+    assert.strictEqual(r.warnings.some((w) => w.includes('must be >=')), true);
   });
 
   it('reads the fail-open switch', () => {
-    expect(loadConfig({}).config.quotaFailOpen).toBe(false);
-    expect(loadConfig({ SPEECH_GATE_QUOTA_FAIL_OPEN: 'true' }).config.quotaFailOpen).toBe(true);
-    expect(loadConfig({ SPEECH_GATE_QUOTA_FAIL_OPEN: 'maybe' }).config.quotaFailOpen).toBe(false);
+    assert.strictEqual(loadConfig({}).config.quotaFailOpen, false);
+    assert.strictEqual(loadConfig({ SPEECH_GATE_QUOTA_FAIL_OPEN: 'true' }).config.quotaFailOpen, true);
+    assert.strictEqual(loadConfig({ SPEECH_GATE_QUOTA_FAIL_OPEN: 'maybe' }).config.quotaFailOpen, false);
   });
 });
